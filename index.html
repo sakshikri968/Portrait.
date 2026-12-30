@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Love Letter Portrait</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #040207; color: #ffe6f2;
+    font-family: system-ui, -apple-system, sans-serif;
+    touch-action: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  #start-screen {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: radial-gradient(circle at center, rgba(46, 12, 46, 0.78), rgba(4, 2, 7, 0.98));
+    backdrop-filter: blur(12px);
+    text-align: center; padding: 24px;
+    transition: opacity 0.95s ease, visibility 0.95s ease;
+  }
+  #start-screen.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+  #start-screen h1 {
+    margin: 0; font-size: clamp(28px, 6vw, 48px); font-weight: 600; letter-spacing: 0.04em;
+    text-shadow: 0 0 30px rgba(255, 118, 192, 0.55);
+  }
+  #start-screen p {
+    margin: 0; font-size: 14px; color: rgba(255, 214, 236, 0.75); letter-spacing: 0.08em;
+  }
+  #go-btn {
+    margin-top: 8px; padding: 14px 40px; font-size: 16px; font-weight: 600; letter-spacing: 0.06em;
+    color: #fff5fa; background: linear-gradient(135deg, #c73c7e, #6e286b);
+    border: 1px solid rgba(255, 198, 232, 0.6); border-radius: 999px; cursor: pointer;
+    box-shadow: 0 0 28px rgba(255, 108, 190, 0.48);
+    transition: transform .2s ease, box-shadow .2s ease;
+  }
+  #go-btn:hover { transform: scale(1.05); box-shadow: 0 0 40px rgba(255, 128, 205, 0.78); }
+  #go-btn:active { transform: scale(0.97); }
+  #go-btn:disabled { opacity: 0.6; cursor: wait; }
+
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 18px; z-index: 5;
+    text-align: center; font-size: 12px; letter-spacing: 0.06em;
+    color: rgba(255, 218, 238, 0.65); pointer-events: none;
+    opacity: 0; transition: opacity 1s ease;
+  }
+  #hint.show { opacity: 1; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="start-screen">
+  <h1>Love Letter Portrait</h1>
+  <p>Every word inside tells the story</p>
+  <button id="go-btn">✨ Let's Go</button>
+</div>
+<div id="hint">Drag to rotate · Pinch / scroll to zoom</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const WORDS = [
+  'I love you', 'मैं तुमसे प्यार करती हूँ', 'আমি তোমাকে ভালোবাসি',
+  "Je t'aime", 'Te amo', 'Ti amo', 'Ich liebe dich',
+  '사랑해', '愛してる', 'Seni seviyorum', 'Eu te amo', 'Я тебя люблю'
+];
+
+// ------------------------------------------------------------------ Three.js setup
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x040207);
+scene.fog = new THREE.FogExp2(0x040207, 0.022);
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.05, 160);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.enableRotate = true;
+controls.enableZoom = true;
+controls.enablePan = true;
+controls.minDistance = 0.65;
+controls.maxDistance = 32;
+controls.enabled = false;
+
+// Subtle ambient floating star dust
+{
+  const count = 900;
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const palette = [0xffb3d9, 0xffe0ef, 0xd1b3ff, 0xffffff];
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = (Math.random() - 0.5) * 44;
+    pos[i * 3 + 1] = (Math.random() - 0.5) * 32;
+    pos[i * 3 + 2] = (Math.random() - 0.5) * 34 - 4;
+    const c = new THREE.Color(palette[i % palette.length]);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({
+    size: 0.08, vertexColors: true, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  scene.add(stars);
+}
+
+// ------------------------------------------------------------------ Build HD Love-Letter texture
+function buildPortraitTexture(img) {
+  const maxDim = 1400;
+  const aspect = img.width / img.height;
+  const W = aspect >= 1 ? maxDim : Math.round(maxDim * aspect);
+  const H = aspect >= 1 ? Math.round(maxDim / aspect) : maxDim;
+
+  const photoCv = document.createElement('canvas');
+  photoCv.width = W; photoCv.height = H;
+  const px = photoCv.getContext('2d');
+  px.imageSmoothingEnabled = true;
+  px.imageSmoothingQuality = 'high';
+  px.filter = 'contrast(1.18) brightness(1.14) saturate(1.22)';
+  px.drawImage(img, 0, 0, W, H);
+  px.filter = 'none';
+
+  const maskCv = document.createElement('canvas');
+  maskCv.width = W; maskCv.height = H;
+  const mx = maskCv.getContext('2d');
+  const fontPx = Math.max(9, Math.round(Math.min(W, H) / 108));
+  const lineH = fontPx * 1.1;
+  mx.fillStyle = '#ffffff';
+  mx.font = `700 ${fontPx}px Georgia, "Noto Serif", serif`;
+  mx.textBaseline = 'top';
+  for (let y = -fontPx * 0.2; y < H + fontPx; y += lineH) {
+    let x = -Math.random() * 65;
+    while (x < W + 30) {
+      const word = WORDS[Math.floor(Math.random() * WORDS.length)];
+      mx.fillText(word, x, y);
+      x += mx.measureText(word).width + fontPx * 0.42;
+    }
+  }
+
+  const textCv = document.createElement('canvas');
+  textCv.width = W; textCv.height = H;
+  const tx = textCv.getContext('2d');
+  tx.drawImage(maskCv, 0, 0);
+  tx.globalCompositeOperation = 'source-in';
+  tx.drawImage(photoCv, 0, 0);
+  tx.globalCompositeOperation = 'source-over';
+
+  const finalCv = document.createElement('canvas');
+  finalCv.width = W; finalCv.height = H;
+  const fx = finalCv.getContext('2d');
+  fx.fillStyle = '#050307';
+  fx.fillRect(0, 0, W, H);
+  // Subtle photo underlay keeps face sharp & unmistakably recognizable
+  fx.globalAlpha = 0.22;
+  fx.drawImage(photoCv, 0, 0);
+  fx.globalAlpha = 1;
+  fx.drawImage(textCv, 0, 0);
+
+  const tex = new THREE.CanvasTexture(finalCv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return { tex, aspect };
+}
+
+function buildFallbackCanvas() {
+  const c = document.createElement('canvas');
+  c.width = 900; c.height = 1200;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(450, 560, 40, 450, 560, 540);
+  grad.addColorStop(0, '#ff85c0');
+  grad.addColorStop(0.55, '#6b1d4f');
+  grad.addColorStop(1, '#09030d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 900, 1200);
+  ctx.fillStyle = 'rgba(255,240,248,0.92)';
+  ctx.font = '700 42px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Add photo.jpg in the same folder', 450, 580);
+  return c;
+}
+
+let planeMesh = null;
+let planeW = 6, planeH = 8;
+
+function setPortrait(imgOrCanvas) {
+  if (planeMesh) {
+    scene.remove(planeMesh);
+    planeMesh.geometry.dispose();
+    planeMesh.material.map.dispose();
+    planeMesh.material.dispose();
+  }
+  const { tex, aspect } = buildPortraitTexture(imgOrCanvas);
+  const maxH = 8.4;
+  planeH = maxH;
+  planeW = maxH * aspect;
+  const geo = new THREE.PlaneGeometry(planeW, planeH, 1, 1);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+  planeMesh = new THREE.Mesh(geo, mat);
+  planeMesh.position.set(0, 0, 0);
+  scene.add(planeMesh);
+}
+
+// ------------------------------------------------------------------ Auto-load photo.jpg from same folder
+const img = new Image();
+img.crossOrigin = 'anonymous';
+img.onload = () => setPortrait(img);
+img.onerror = () => setPortrait(buildFallbackCanvas());
+img.src = 'photo.jpg';
+
+// ------------------------------------------------------------------ Cinematic FPV Dive Camera Path
+// Just like an FPV drone diving from high above, skimming close over the surface to read the words,
+// then sweeping gracefully back up to reveal the full portrait with interactive zoom & rotate.
+const DURATION = 10.6;
+function smooth(t) { return t * t * (3 - 2 * t); }
+function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+const posCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-4.2,  9.2, 11.5),  // High aerial establishing shot
+  new THREE.Vector3( 1.6,  3.8,  5.6),  // Swooping dive down toward portrait
+  new THREE.Vector3(-2.1,  1.2,  1.55), // Close skim over top-left face & words
+  new THREE.Vector3( 0.0,  0.4,  1.12), // Ultra-close pass across eyes so every word reads clearly
+  new THREE.Vector3( 2.0, -0.7,  1.45), // Low-altitude sweep across right side
+  new THREE.Vector3( 1.2, -1.8,  4.8),  // Pull-out banking climb
+  new THREE.Vector3( 0.0,  0.0, 11.2),  // Placeholder — updated dynamically to fit screen
+]);
+
+const lookCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3( 0.0,  1.6, 0.0),
+  new THREE.Vector3(-0.3,  1.0, 0.0),
+  new THREE.Vector3(-1.1,  0.8, 0.0),
+  new THREE.Vector3( 0.0,  0.35, 0.0),
+  new THREE.Vector3( 1.1, -0.5, 0.0),
+  new THREE.Vector3( 0.2, -0.3, 0.0),
+  new THREE.Vector3( 0.0,  0.0, 0.0),
+]);
+
+function getFinalDistance() {
+  const fovRad = THREE.MathUtils.degToRad(camera.fov);
+  const fitH = (planeH * 0.56) / Math.tan(fovRad / 2);
+  const fitW = (planeW * 0.58) / (Math.tan(fovRad / 2) * camera.aspect);
+  return Math.max(fitH, fitW) * 1.04;
+}
+
+const tmpPos = new THREE.Vector3();
+const tmpLook = new THREE.Vector3();
+
+function applyCameraAt(tNorm) {
+  const finalZ = getFinalDistance();
+  posCurve.points[posCurve.points.length - 1].set(0, 0, finalZ);
+
+  const e = easeInOutCubic(Math.min(Math.max(tNorm, 0), 1));
+  posCurve.getPoint(e, tmpPos);
+  lookCurve.getPoint(e, tmpLook);
+  camera.position.copy(tmpPos);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(tmpLook);
+
+  // Subtle FPV drone banking roll during the dive & skim, settles flat at the end
+  const bankBell = Math.sin(e * Math.PI);
+  const bank = (Math.sin(e * Math.PI * 2.2) * 0.22) * bankBell;
+  camera.rotateZ(bank);
+}
+
+// ------------------------------------------------------------------ Start screen & animation loop
+const startScreen = document.getElementById('start-screen');
+const goBtn = document.getElementById('go-btn');
+const hint = document.getElementById('hint');
+let started = false;
+let interactive = false;
+let startTime = 0;
+
+goBtn.onclick = () => {
+  started = true;
+  interactive = false;
+  controls.enabled = false;
+  startTime = performance.now();
+  startScreen.classList.add('hide');
+};
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+renderer.setAnimationLoop(() => {
+  if (!started) {
+    // Gentle floating aerial preview behind the Let's Go screen
+    const drift = performance.now() * 0.0002;
+    camera.position.set(Math.sin(drift) * 1.8 - 2.6, 6.2 + Math.cos(drift) * 0.4, 9.8);
+    camera.lookAt(0, 0.8, 0);
+  } else if (!interactive) {
+    const elapsed = (performance.now() - startTime) / 1000;
+    const u = Math.min(elapsed / DURATION, 1);
+    applyCameraAt(u);
+    if (u >= 1) {
+      interactive = true;
+      controls.target.set(0, 0, 0);
+      camera.position.set(0, 0, getFinalDistance());
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, 0, 0);
+      controls.enabled = true;
+      controls.update();
+      hint.classList.add('show');
+    }
+  } else {
+    controls.update();
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
